@@ -22,7 +22,13 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useTranslation } from '@/lib/i18n';
 
 import { fontSize, iconSize, layout, spacing, useTheme } from '@/lib/theme';
@@ -93,6 +99,7 @@ interface GroceryListViewProps {
   filterOutItems?: (item: GroceryItem) => boolean;
   onReorder?: (items: GroceryItem[]) => void;
   onClearPicked?: () => void;
+  onRefresh?: () => Promise<void>;
 }
 
 const SectionHeader = ({
@@ -149,9 +156,11 @@ export const GroceryListView = ({
   filterOutItems,
   onReorder,
   onClearPicked,
+  onRefresh,
 }: GroceryListViewProps) => {
   const { borderRadius, colors, fonts } = useTheme();
   const { t } = useTranslation();
+  const [refreshing, setRefreshing] = useState(false);
   const [orderedItems, setOrderedItems] = useState<GroceryItem[]>([]);
   const orderedItemsRef = useRef<GroceryItem[]>([]);
   const prevReorderRef = useRef(reorderMode);
@@ -301,6 +310,22 @@ export const GroceryListView = ({
         paddingBottom: layout.tabBar.contentBottomPadding,
       }}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              try {
+                await onRefresh();
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+            tintColor={colors.accent}
+          />
+        ) : undefined
+      }
     >
       <ContentCard>
         {filteredUnchecked.length > 0 && (

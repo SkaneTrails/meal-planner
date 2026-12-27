@@ -463,6 +463,9 @@ const sv: Translations = {
     selectAll: 'Alla',
     clear: 'Rensa',
     failedToClearList: 'Kunde inte rensa listan',
+    refreshFailed: 'Kunde inte uppdatera listan. Försök igen.',
+    syncFailed: 'Kunde inte synka. Visar sparad lista.',
+    syncFailedSince: 'Kunde inte synka. Visar listan från {{time}}.',
     categories: {
       produce: '🥬 Frukt & grönt',
       meatSeafood: '🥩 Kött & fisk',

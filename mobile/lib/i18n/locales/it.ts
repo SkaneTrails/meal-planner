@@ -472,6 +472,10 @@ const it: Translations = {
     selectAll: 'Tutti',
     clear: 'Cancella',
     failedToClearList: 'Impossibile cancellare la lista',
+    refreshFailed: 'Impossibile aggiornare la lista. Riprova.',
+    syncFailed: 'Sincronizzazione non riuscita. Mostro la lista salvata.',
+    syncFailedSince:
+      'Sincronizzazione non riuscita. Mostro la lista delle {{time}}.',
     categories: {
       produce: '🥬 Frutta e verdura',
       meatSeafood: '🥩 Carne e pesce',
