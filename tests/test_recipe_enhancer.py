@@ -5,7 +5,9 @@ import os
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import httpx2
 import pytest
+from google import genai
 
 from api.services.prompt_loader import DEFAULT_LANGUAGE
 from api.services.recipe_enhancer import (
@@ -71,6 +73,30 @@ class TestGetGenaiClient:
             result = get_genai_client()
             mock_genai.Client.assert_called_once_with(api_key="test-key")
             assert result == mock_client
+
+
+class TestSdkRequest:
+    """Runs the real SDK against a fake transport, so an SDK upgrade cannot silently change the request."""
+
+    def test_sends_prompt_and_json_config_to_v1(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        requests: list[httpx2.Request] = []
+        reply = {"candidates": [{"content": {"parts": [{"text": '{"title": "ok"}'}]}}]}
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            return httpx2.Response(200, json=reply)
+
+        monkeypatch.delenv("GOOGLE_GENAI_API_VERSION", raising=False)
+        client = genai.Client(
+            api_key="test-key", http_options={"client_args": {"transport": httpx2.MockTransport(respond)}}
+        )
+        result = _call_gemini_with_retry(client, "some-model", "recipe", "prompt")
+
+        assert result == {"title": "ok"}
+        assert requests[0].url.path == "/v1/models/some-model:generateContent"
+        body = json.loads(requests[0].content)
+        assert body["systemInstruction"]["parts"][0]["text"] == "prompt"
+        assert body["generationConfig"] == {"temperature": 0.2, "responseMimeType": "application/json"}
 
 
 class TestFormatRecipeText:
