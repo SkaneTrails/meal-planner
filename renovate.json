@@ -12,8 +12,10 @@
     "🧹 renovate",
     "📦 type: dependencies"
   ],
-  "dependencyDashboard": true,
-  "dependencyDashboardTitle": "🤖 Renovate Dependency Dashboard",
+  "dependencyDashboard": {
+    "enabled": true,
+    "title": "🤖 Renovate Dependency Dashboard"
+  },
   "minimumReleaseAge": "3 days",
   "lockFileMaintenance": {
     "enabled": true,
