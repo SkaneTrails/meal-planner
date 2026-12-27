@@ -204,6 +204,7 @@ export const GroceryProvider = ({ children }: { children: ReactNode }) => {
   const patchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPatchRef = useRef<GroceryListStatePatch>({});
   const patchesInFlightRef = useRef(0);
+  const fetchSeqRef = useRef(0);
   // Writes run one after another, so an older change can never land after a newer one.
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
   // Replaced when the user or household changes; results of writes made for the old one are dropped.
@@ -324,16 +325,21 @@ export const GroceryProvider = ({ children }: { children: ReactNode }) => {
     const uid = userIdRef.current;
     if (!uid) throw new Error('Not signed in');
     const scope = writeScopeRef.current;
+    const request = ++fetchSeqRef.current;
     const isStale = () =>
       userIdRef.current !== uid || writeScopeRef.current !== scope;
+    // A newer fetch applies fresher data, so an older response is dropped without failing.
+    const isSuperseded = () => fetchSeqRef.current !== request;
     const state = await api.getGroceryState();
     if (!isMountedRef.current) return;
     if (isStale()) throw new Error('Grocery list changed owner while loading');
+    if (isSuperseded()) return;
     const effective = applyServerState(state);
     const tickData = await AsyncStorage.getItem(
       groceryStorageKey('ticks', uid),
     );
     if (isStale()) throw new Error('Grocery list changed owner while loading');
+    if (isSuperseded()) return;
     applyTicks(
       safeJsonParse<string[]>(tickData ?? '[]', []),
       effective.checked_items,

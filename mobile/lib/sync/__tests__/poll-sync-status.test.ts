@@ -23,7 +23,14 @@ import {
 } from '@/lib/grocery-context';
 import { syncRecipes } from '@/lib/recipes/recipe-sync';
 import type { SyncKind, SyncStatus } from '@/lib/types';
-import { claimLocalData, MAX_SYNC_AGE, pollSyncStatus } from '../poll-sync-status';
+import {
+  claimLocalData,
+  getSyncHealth,
+  MAX_SYNC_AGE,
+  pollSyncStatus,
+  refreshAllFromServer,
+  subscribeSyncHealth,
+} from '../poll-sync-status';
 import { type SeenState, syncSeen } from '../sync-seen';
 
 const KINDS: SyncKind[] = ['recipes', 'meal_plan', 'grocery', 'settings'];
@@ -294,5 +301,116 @@ describe('pollSyncStatus', () => {
     await Promise.all([pollSyncStatus(client), pollSyncStatus(client)]);
 
     expect(api.getSyncStatus).toHaveBeenCalledOnce();
+  });
+});
+
+describe('sync health', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(currentUserId).mockReturnValue('user-1');
+  });
+
+  it('records the time of a successful sync', async () => {
+    vi.mocked(api.getSyncStatus).mockResolvedValue(status());
+
+    await pollSyncStatus(makeClient(seenAll()));
+
+    expect(getSyncHealth().failing).toBe(false);
+    expect(getSyncHealth().lastSyncedAt).toBeGreaterThan(Date.now() - 1000);
+  });
+
+  it('flags a failing status request and keeps the last sync time', async () => {
+    vi.mocked(api.getSyncStatus).mockResolvedValueOnce(status());
+    await pollSyncStatus(makeClient(seenAll()));
+    const { lastSyncedAt } = getSyncHealth();
+
+    vi.mocked(api.getSyncStatus).mockRejectedValueOnce(new Error('offline'));
+    await pollSyncStatus(makeClient(seenAll()));
+
+    expect(getSyncHealth()).toEqual({ failing: true, lastSyncedAt });
+  });
+
+  it('flags a failing refresh, then recovers on the next poll', async () => {
+    vi.mocked(api.getSyncStatus).mockResolvedValue(status({ grocery: 'g2' }));
+    vi.mocked(refreshGroceryFromServer).mockRejectedValueOnce(new Error('busy'));
+    const client = makeClient(seenAll());
+
+    await pollSyncStatus(client);
+    expect(getSyncHealth().failing).toBe(true);
+
+    await pollSyncStatus(client);
+    expect(getSyncHealth().failing).toBe(false);
+  });
+
+  it("does not show the previous user's last sync to the next user", async () => {
+    vi.mocked(api.getSyncStatus).mockResolvedValueOnce(status());
+    await pollSyncStatus(makeClient(seenAll()));
+    expect(getSyncHealth().lastSyncedAt).not.toBeNull();
+
+    vi.mocked(currentUserId).mockReturnValue('user-2');
+    vi.mocked(api.getSyncStatus).mockRejectedValueOnce(new Error('offline'));
+    await pollSyncStatus(makeClient({ ...seenAll(), ownerUid: 'user-2' }));
+
+    expect(getSyncHealth()).toEqual({ failing: true, lastSyncedAt: null });
+  });
+
+  it('starts over when the household changes', async () => {
+    vi.mocked(api.getSyncStatus).mockResolvedValueOnce(status());
+    await pollSyncStatus(makeClient(seenAll()));
+    vi.mocked(api.getSyncStatus).mockResolvedValueOnce(status({ scope: 'member:hh-2' }));
+    vi.mocked(refreshGroceryFromServer).mockRejectedValueOnce(new Error('busy'));
+
+    await pollSyncStatus(makeClient(seenAll()));
+
+    expect(getSyncHealth()).toEqual({ failing: true, lastSyncedAt: null });
+  });
+
+  it('tells subscribers about changes and stops after unsubscribing', async () => {
+    vi.mocked(api.getSyncStatus).mockResolvedValueOnce(status());
+    await pollSyncStatus(makeClient(seenAll()));
+    vi.mocked(api.getSyncStatus).mockRejectedValue(new Error('offline'));
+    const listener = vi.fn();
+    const unsubscribe = subscribeSyncHealth(listener);
+
+    await pollSyncStatus(makeClient(seenAll()));
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    vi.mocked(api.getSyncStatus).mockResolvedValue(status());
+    await pollSyncStatus(makeClient(seenAll()));
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('refreshAllFromServer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(currentUserId).mockReturnValue('user-1');
+  });
+
+  it('refreshes every kind regardless of versions and clears a sync warning', async () => {
+    vi.mocked(api.getSyncStatus).mockRejectedValueOnce(new Error('offline'));
+    const client = makeClient(seenAll());
+    await pollSyncStatus(client);
+    expect(getSyncHealth().failing).toBe(true);
+
+    await refreshAllFromServer(client);
+
+    expect(refreshGroceryFromServer).toHaveBeenCalledOnce();
+    expect(invalidatedKeys(client)).toEqual(
+      expect.arrayContaining([['meal-plans'], ['admin', 'settings'], ['recipes', 'all']]),
+    );
+    expect(getSyncHealth().failing).toBe(false);
+  });
+
+  it('rejects and flags the failure when any kind fails to refresh', async () => {
+    vi.mocked(refreshGroceryFromServer).mockRejectedValueOnce(new Error('busy'));
+    const client = makeClient(seenAll());
+
+    await expect(refreshAllFromServer(client)).rejects.toThrow('busy');
+
+    expect(getSyncHealth().failing).toBe(true);
   });
 });

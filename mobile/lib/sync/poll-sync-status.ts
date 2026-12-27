@@ -120,6 +120,7 @@ export interface SyncHealth {
 }
 
 let syncHealth: SyncHealth = { failing: false, lastSyncedAt: null };
+let healthOwner: string | null = null;
 const healthListeners = new Set<() => void>();
 
 const setSyncHealth = (next: SyncHealth) => {
@@ -133,6 +134,15 @@ const setSyncHealth = (next: SyncHealth) => {
   for (const listener of healthListeners) listener();
 };
 
+const NO_SYNC_HEALTH: SyncHealth = { failing: false, lastSyncedAt: null };
+
+/** Health belongs to one user: a new user starts with none, never the previous user's last sync. */
+const scopeHealthTo = (ownerUid: string) => {
+  if (healthOwner === ownerUid) return;
+  healthOwner = ownerUid;
+  setSyncHealth(NO_SYNC_HEALTH);
+};
+
 export const getSyncHealth = (): SyncHealth => syncHealth;
 
 export const subscribeSyncHealth = (listener: () => void): (() => void) => {
@@ -143,6 +153,29 @@ export const subscribeSyncHealth = (listener: () => void): (() => void) => {
 };
 
 let inFlight: { ownerUid: string; promise: Promise<void> } | null = null;
+
+/**
+ * Pull-to-refresh: refresh every kind now, ignoring versions, and reject if any failed so the
+ * caller can tell the user. Success also clears a sync warning.
+ */
+export async function refreshAllFromServer(
+  queryClient: QueryClient,
+): Promise<void> {
+  const ownerUid = currentUserId();
+  scopeHealthTo(ownerUid);
+  const results = await Promise.allSettled(
+    SYNC_KINDS.map((kind) => REFRESH_BY_KIND[kind](queryClient)),
+  );
+  const failure = results.find((result) => result.status === 'rejected');
+  if (currentUserId() === ownerUid) {
+    setSyncHealth(
+      failure
+        ? { ...syncHealth, failing: true }
+        : { failing: false, lastSyncedAt: Date.now() },
+    );
+  }
+  if (failure) throw failure.reason;
+}
 
 /**
  * Ask the server what changed and refetch only that: one small request when nothing did.
@@ -171,6 +204,7 @@ async function runPoll(
   const signedOut = () => currentUserId() !== ownerUid;
   try {
     let state = claimLocalData(queryClient);
+    scopeHealthTo(ownerUid);
     const status: SyncStatus = await api.getSyncStatus();
     if (signedOut()) return;
 
@@ -178,6 +212,7 @@ async function runPoll(
     if (state.scope !== null && state.scope !== status.scope) {
       resetGroceryForNewScope();
       await queryClient.resetQueries();
+      setSyncHealth(NO_SYNC_HEALTH);
       state = { ownerUid, scope: status.scope, seen: {} };
     }
 

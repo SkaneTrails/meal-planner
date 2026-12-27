@@ -2,6 +2,7 @@
  * Grocery screen - Shopping list from meal plan.
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import { Text, View } from 'react-native';
 import { GroceryListView } from '@/components/GroceryListView';
 import {
@@ -15,7 +16,6 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { ScreenLayout } from '@/components/ScreenLayout';
 import { GroceryListSkeleton } from '@/components/Skeleton';
 import { showNotification } from '@/lib/alert';
-import { refreshGroceryFromServer } from '@/lib/grocery-context';
 import {
   useFocusedSyncPolling,
   useSyncHealth,
@@ -23,6 +23,7 @@ import {
 import { useGroceryScreen } from '@/lib/hooks/useGroceryScreen';
 import { useTranslation } from '@/lib/i18n';
 import { useSettings } from '@/lib/settings-context';
+import { refreshAllFromServer } from '@/lib/sync/poll-sync-status';
 import { spacing, useTheme } from '@/lib/theme';
 
 export default function GroceryScreen() {
@@ -63,6 +64,7 @@ export default function GroceryScreen() {
   } = useGroceryScreen();
 
   const { colors, fonts } = useTheme();
+  const queryClient = useQueryClient();
   const syncHealth = useSyncHealth();
   const syncFailedText = syncHealth.failing
     ? syncHealth.lastSyncedAt
@@ -76,7 +78,7 @@ export default function GroceryScreen() {
     : null;
   const handleRefresh = async () => {
     try {
-      await refreshGroceryFromServer();
+      await refreshAllFromServer(queryClient);
     } catch {
       showNotification(t('common.error'), t('grocery.refreshFailed'));
     }
