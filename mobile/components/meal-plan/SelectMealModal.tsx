@@ -52,12 +52,7 @@ import type { MealType, Recipe } from '@/lib/types';
 import { formatDateLocal, toBcp47 } from '@/lib/utils/dateFormatter';
 import { pickWeightedRandom } from '@/lib/utils/weightedRandom';
 export type SelectMealMode =
-  | 'library'
-  | 'extras'
-  | 'random'
-  | 'random-extras'
-  | 'quick'
-  | 'copy';
+  'library' | 'extras' | 'random' | 'random-extras' | 'quick' | 'copy';
 
 interface SelectMealModalProps {
   visible: boolean;

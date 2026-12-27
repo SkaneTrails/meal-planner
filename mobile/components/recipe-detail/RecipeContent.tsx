@@ -55,12 +55,7 @@ interface RecipeContentProps {
 }
 
 type SectionKey =
-  | 'header'
-  | 'ingredients'
-  | 'instructions'
-  | 'tips'
-  | 'aiChanges'
-  | 'footer';
+  'header' | 'ingredients' | 'instructions' | 'tips' | 'aiChanges' | 'footer';
 
 export const RecipeContent = ({
   recipe,
