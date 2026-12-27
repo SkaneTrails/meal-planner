@@ -205,6 +205,7 @@ export const GroceryProvider = ({ children }: { children: ReactNode }) => {
   const pendingPatchRef = useRef<GroceryListStatePatch>({});
   const patchesInFlightRef = useRef(0);
   const fetchSeqRef = useRef(0);
+  const latestFetchRef = useRef<Promise<void>>(Promise.resolve());
   // Writes run one after another, so an older change can never land after a newer one.
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
   // Replaced when the user or household changes; results of writes made for the old one are dropped.
@@ -319,31 +320,37 @@ export const GroceryProvider = ({ children }: { children: ReactNode }) => {
   /**
    * Load the server's state; throws when it can't, so callers decide how to degrade. A response
    * that arrives after the user or household changed is discarded and rejects, so it is not
-   * mistaken for a successful sync.
+   * mistaken for a successful sync. A response overtaken by a newer fetch is dropped too, and
+   * settles with that newer fetch, so a failure of the newer one is not reported as success.
    */
-  const fetchFromServer = useCallback(async () => {
-    const uid = userIdRef.current;
-    if (!uid) throw new Error('Not signed in');
-    const scope = writeScopeRef.current;
+  const fetchFromServer = useCallback(() => {
     const request = ++fetchSeqRef.current;
-    const isStale = () =>
-      userIdRef.current !== uid || writeScopeRef.current !== scope;
-    // A newer fetch applies fresher data, so an older response is dropped without failing.
-    const isSuperseded = () => fetchSeqRef.current !== request;
-    const state = await api.getGroceryState();
-    if (!isMountedRef.current) return;
-    if (isStale()) throw new Error('Grocery list changed owner while loading');
-    if (isSuperseded()) return;
-    const effective = applyServerState(state);
-    const tickData = await AsyncStorage.getItem(
-      groceryStorageKey('ticks', uid),
-    );
-    if (isStale()) throw new Error('Grocery list changed owner while loading');
-    if (isSuperseded()) return;
-    applyTicks(
-      safeJsonParse<string[]>(tickData ?? '[]', []),
-      effective.checked_items,
-    );
+    const attempt = (async () => {
+      const uid = userIdRef.current;
+      if (!uid) throw new Error('Not signed in');
+      const scope = writeScopeRef.current;
+      const isStale = () =>
+        userIdRef.current !== uid || writeScopeRef.current !== scope;
+      const isSuperseded = () => fetchSeqRef.current !== request;
+      const state = await api.getGroceryState();
+      if (!isMountedRef.current) return;
+      if (isStale())
+        throw new Error('Grocery list changed owner while loading');
+      if (isSuperseded()) return latestFetchRef.current;
+      const effective = applyServerState(state);
+      const tickData = await AsyncStorage.getItem(
+        groceryStorageKey('ticks', uid),
+      );
+      if (isStale())
+        throw new Error('Grocery list changed owner while loading');
+      if (isSuperseded()) return latestFetchRef.current;
+      applyTicks(
+        safeJsonParse<string[]>(tickData ?? '[]', []),
+        effective.checked_items,
+      );
+    })();
+    latestFetchRef.current = attempt;
+    return attempt;
   }, [applyServerState, applyTicks]);
 
   const loadFromCache = useCallback(

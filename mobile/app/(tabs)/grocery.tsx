@@ -24,7 +24,7 @@ import { useGroceryScreen } from '@/lib/hooks/useGroceryScreen';
 import { useTranslation } from '@/lib/i18n';
 import { useSettings } from '@/lib/settings-context';
 import { refreshAllFromServer } from '@/lib/sync/poll-sync-status';
-import { spacing, useTheme } from '@/lib/theme';
+import { fontSize, spacing, useTheme } from '@/lib/theme';
 
 export default function GroceryScreen() {
   const { t } = useTranslation();
@@ -63,7 +63,7 @@ export default function GroceryScreen() {
     filterOutItemsAtHome,
   } = useGroceryScreen();
 
-  const { colors, fonts } = useTheme();
+  const { borderRadius, colors, fonts } = useTheme();
   const queryClient = useQueryClient();
   const syncHealth = useSyncHealth();
   const syncFailedText = syncHealth.failing
@@ -150,17 +150,27 @@ export default function GroceryScreen() {
       </ScreenHeader>
 
       {syncFailedText && (
-        <Text
+        <View
           accessibilityRole="alert"
           style={{
-            paddingHorizontal: spacing.xl,
-            paddingTop: spacing.sm,
-            fontFamily: fonts.body,
-            color: colors.warning,
+            backgroundColor: colors.warningBg,
+            borderRadius: borderRadius.md,
+            marginHorizontal: spacing.xl,
+            marginTop: spacing.sm,
+            paddingHorizontal: spacing.lg,
+            paddingVertical: spacing.sm,
           }}
         >
-          {syncFailedText}
-        </Text>
+          <Text
+            style={{
+              color: colors.content.body,
+              fontFamily: fonts.body,
+              fontSize: fontSize.sm,
+            }}
+          >
+            {syncFailedText}
+          </Text>
+        </View>
       )}
 
       {totalItems > 0 ? (

@@ -822,6 +822,27 @@ describe('GroceryProvider', () => {
       expect(result.current.checkedItems.has('stale')).toBe(false);
     });
 
+    it('settles with the newer fetch, so its failure is not reported as success', async () => {
+      const { result } = renderHook(() => useGroceryState(), {
+        wrapper: createGroceryWrapper(),
+      });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      let finishOld: (state: GroceryListState) => void = () => {};
+      mockGetGroceryState.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishOld = resolve;
+        }),
+      );
+      const older = refreshGroceryFromServer();
+      mockGetGroceryState.mockRejectedValueOnce(new Error('offline'));
+      await expect(refreshGroceryFromServer()).rejects.toThrow('offline');
+      finishOld({ ...emptyState, checked_items: ['stale'] });
+
+      await expect(older).rejects.toThrow('offline');
+      expect(result.current.checkedItems.has('stale')).toBe(false);
+    });
+
     it('rejects while a change is being saved, so the poll retries', async () => {
       const { result } = renderHook(() => useGroceryState(), {
         wrapper: createGroceryWrapper(),
