@@ -336,10 +336,7 @@ export interface CurrentUser {
 
 // Household Settings types
 export type DietType =
-  | 'no_restrictions'
-  | 'pescatarian'
-  | 'vegetarian'
-  | 'vegan';
+  'no_restrictions' | 'pescatarian' | 'vegetarian' | 'vegan';
 export type MeatPreference = 'all' | 'split' | 'none';
 export type DairyPreference = 'regular' | 'lactose_free' | 'dairy_free';
 
