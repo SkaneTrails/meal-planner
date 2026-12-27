@@ -1,11 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { pollSyncStatus } from '@/lib/sync/poll-sync-status';
+import {
+  getSyncHealth,
+  pollSyncStatus,
+  subscribeSyncHealth,
+} from '@/lib/sync/poll-sync-status';
 
 export const SYNC_POLL_INTERVAL = 5 * 60 * 1000;
 export const GROCERY_POLL_INTERVAL = 15 * 1000;
+
+export const useSyncHealth = () =>
+  useSyncExternalStore(subscribeSyncHealth, getSyncHealth);
 
 /**
  * Check what changed on the server: once mounted, when the app returns to the foreground,

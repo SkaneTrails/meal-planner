@@ -473,6 +473,9 @@ const en = {
     selectAll: 'All',
     clear: 'Clear',
     failedToClearList: 'Failed to clear list',
+    refreshFailed: 'Could not refresh the list. Please try again.',
+    syncFailed: "Couldn't sync. Showing saved list.",
+    syncFailedSince: "Couldn't sync. Showing list from {{time}}.",
     categories: {
       produce: '🥬 Produce',
       meatSeafood: '🥩 Meat & Seafood',

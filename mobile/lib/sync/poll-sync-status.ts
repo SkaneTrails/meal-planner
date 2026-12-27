@@ -114,7 +114,68 @@ export function claimLocalData(queryClient: QueryClient): SeenState {
   return fresh;
 }
 
+export interface SyncHealth {
+  failing: boolean;
+  lastSyncedAt: number | null;
+}
+
+let syncHealth: SyncHealth = { failing: false, lastSyncedAt: null };
+let healthOwner: string | null = null;
+const healthListeners = new Set<() => void>();
+
+const setSyncHealth = (next: SyncHealth) => {
+  if (
+    next.failing === syncHealth.failing &&
+    next.lastSyncedAt === syncHealth.lastSyncedAt
+  ) {
+    return;
+  }
+  syncHealth = next;
+  for (const listener of healthListeners) listener();
+};
+
+const NO_SYNC_HEALTH: SyncHealth = { failing: false, lastSyncedAt: null };
+
+/** Health belongs to one user: a new user starts with none, never the previous user's last sync. */
+const scopeHealthTo = (ownerUid: string) => {
+  if (healthOwner === ownerUid) return;
+  healthOwner = ownerUid;
+  setSyncHealth(NO_SYNC_HEALTH);
+};
+
+export const getSyncHealth = (): SyncHealth => syncHealth;
+
+export const subscribeSyncHealth = (listener: () => void): (() => void) => {
+  healthListeners.add(listener);
+  return () => {
+    healthListeners.delete(listener);
+  };
+};
+
 let inFlight: { ownerUid: string; promise: Promise<void> } | null = null;
+
+/**
+ * Pull-to-refresh: refresh every kind now, ignoring versions, and reject if any failed so the
+ * caller can tell the user. Success also clears a sync warning.
+ */
+export async function refreshAllFromServer(
+  queryClient: QueryClient,
+): Promise<void> {
+  const ownerUid = currentUserId();
+  scopeHealthTo(ownerUid);
+  const results = await Promise.allSettled(
+    SYNC_KINDS.map((kind) => REFRESH_BY_KIND[kind](queryClient)),
+  );
+  const failure = results.find((result) => result.status === 'rejected');
+  if (currentUserId() === ownerUid) {
+    setSyncHealth(
+      failure
+        ? { ...syncHealth, failing: true }
+        : { failing: false, lastSyncedAt: Date.now() },
+    );
+  }
+  if (failure) throw failure.reason;
+}
 
 /**
  * Ask the server what changed and refetch only that: one small request when nothing did.
@@ -143,6 +204,7 @@ async function runPoll(
   const signedOut = () => currentUserId() !== ownerUid;
   try {
     let state = claimLocalData(queryClient);
+    scopeHealthTo(ownerUid);
     const status: SyncStatus = await api.getSyncStatus();
     if (signedOut()) return;
 
@@ -150,6 +212,7 @@ async function runPoll(
     if (state.scope !== null && state.scope !== status.scope) {
       resetGroceryForNewScope();
       await queryClient.resetQueries();
+      setSyncHealth(NO_SYNC_HEALTH);
       state = { ownerUid, scope: status.scope, seen: {} };
     }
 
@@ -163,6 +226,7 @@ async function runPoll(
     );
     const refreshed: Partial<Record<SyncKind, string | null>> = {};
     const refreshedAt: Partial<Record<SyncKind, number>> = {};
+    let refreshFailed = false;
     await Promise.all(
       changed.map(async (kind) => {
         try {
@@ -170,10 +234,18 @@ async function runPoll(
           refreshed[kind] = status[kind];
           refreshedAt[kind] = now;
         } catch (error) {
+          refreshFailed = true;
           console.warn(`Refreshing ${kind} failed, will retry`, error);
         }
       }),
     );
+    if (!signedOut()) {
+      setSyncHealth(
+        refreshFailed
+          ? { ...syncHealth, failing: true }
+          : { failing: false, lastSyncedAt: Date.now() },
+      );
+    }
 
     const dirty =
       state.scope !== status.scope || Object.keys(refreshed).length > 0;
@@ -193,5 +265,6 @@ async function runPoll(
       return;
     }
     console.warn('Sync status poll failed:', error);
+    if (!signedOut()) setSyncHealth({ ...syncHealth, failing: true });
   }
 }

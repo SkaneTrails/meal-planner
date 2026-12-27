@@ -18,8 +18,18 @@ vi.mock('expo-router', async () => {
   return { useFocusEffect: (effect: () => () => void) => useEffect(effect, [effect]) };
 });
 
+const healthStore = vi.hoisted(() => ({
+  health: { failing: false, lastSyncedAt: null as number | null },
+  listeners: new Set<() => void>(),
+}));
+
 vi.mock('@/lib/sync/poll-sync-status', () => ({
   pollSyncStatus: vi.fn().mockResolvedValue(undefined),
+  getSyncHealth: () => healthStore.health,
+  subscribeSyncHealth: (listener: () => void) => {
+    healthStore.listeners.add(listener);
+    return () => healthStore.listeners.delete(listener);
+  },
 }));
 
 import { pollSyncStatus } from '@/lib/sync/poll-sync-status';
@@ -27,8 +37,26 @@ import {
   GROCERY_POLL_INTERVAL,
   SYNC_POLL_INTERVAL,
   useFocusedSyncPolling,
+  useSyncHealth,
   useSyncPolling,
 } from '../use-sync-polling';
+
+describe('useSyncHealth', () => {
+  it('follows health changes and unsubscribes on unmount', () => {
+    const { result, unmount } = renderHook(() => useSyncHealth());
+    expect(result.current.failing).toBe(false);
+    expect(healthStore.listeners.size).toBe(1);
+
+    act(() => {
+      healthStore.health = { failing: true, lastSyncedAt: 123 };
+      healthStore.listeners.forEach((listener) => listener());
+    });
+    expect(result.current).toEqual({ failing: true, lastSyncedAt: 123 });
+
+    unmount();
+    expect(healthStore.listeners.size).toBe(0);
+  });
+});
 
 describe('useSyncPolling', () => {
   beforeEach(() => {

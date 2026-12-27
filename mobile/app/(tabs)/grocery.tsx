@@ -2,7 +2,8 @@
  * Grocery screen - Shopping list from meal plan.
  */
 
-import { View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { Text, View } from 'react-native';
 import { GroceryListView } from '@/components/GroceryListView';
 import {
   AddItemCard,
@@ -14,11 +15,16 @@ import {
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { ScreenLayout } from '@/components/ScreenLayout';
 import { GroceryListSkeleton } from '@/components/Skeleton';
-import { useFocusedSyncPolling } from '@/lib/hooks/use-sync-polling';
+import { showNotification } from '@/lib/alert';
+import {
+  useFocusedSyncPolling,
+  useSyncHealth,
+} from '@/lib/hooks/use-sync-polling';
 import { useGroceryScreen } from '@/lib/hooks/useGroceryScreen';
 import { useTranslation } from '@/lib/i18n';
 import { useSettings } from '@/lib/settings-context';
-import { spacing } from '@/lib/theme';
+import { refreshAllFromServer } from '@/lib/sync/poll-sync-status';
+import { fontSize, spacing, useTheme } from '@/lib/theme';
 
 export default function GroceryScreen() {
   const { t } = useTranslation();
@@ -56,6 +62,27 @@ export default function GroceryScreen() {
     setDeleteSelection,
     filterOutItemsAtHome,
   } = useGroceryScreen();
+
+  const { borderRadius, colors, fonts } = useTheme();
+  const queryClient = useQueryClient();
+  const syncHealth = useSyncHealth();
+  const syncFailedText = syncHealth.failing
+    ? syncHealth.lastSyncedAt
+      ? t('grocery.syncFailedSince', {
+          time: new Date(syncHealth.lastSyncedAt).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        })
+      : t('grocery.syncFailed')
+    : null;
+  const handleRefresh = async () => {
+    try {
+      await refreshAllFromServer(queryClient);
+    } catch {
+      showNotification(t('common.error'), t('grocery.refreshFailed'));
+    }
+  };
 
   if (isLoading && !hasLoadedOnce) {
     return (
@@ -122,6 +149,30 @@ export default function GroceryScreen() {
         </View>
       </ScreenHeader>
 
+      {syncFailedText && (
+        <View
+          accessibilityRole="alert"
+          style={{
+            backgroundColor: colors.warningBg,
+            borderRadius: borderRadius.md,
+            marginHorizontal: spacing.xl,
+            marginTop: spacing.sm,
+            paddingHorizontal: spacing.lg,
+            paddingVertical: spacing.sm,
+          }}
+        >
+          <Text
+            style={{
+              color: colors.content.body,
+              fontFamily: fonts.body,
+              fontSize: fontSize.sm,
+            }}
+          >
+            {syncFailedText}
+          </Text>
+        </View>
+      )}
+
       {totalItems > 0 ? (
         <GroceryListView
           uncheckedItems={uncheckedItems}
@@ -135,6 +186,7 @@ export default function GroceryScreen() {
           filterOutItems={filterOutItemsAtHome}
           onReorder={handleReorder}
           onClearPicked={handleClearPicked}
+          onRefresh={handleRefresh}
         />
       ) : (
         <EmptyGroceryState
